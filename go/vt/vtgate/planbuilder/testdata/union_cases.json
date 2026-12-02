@@ -2909,5 +2909,35 @@
       ]
     },
     "skip_e2e": true
+  },
+  {
+    "comment": "union of a decimal and quote(): the merged column is text, so Distinct compares textually (#22211)",
+    "query": "select 4.50 from user union select quote(textcol1) from user",
+    "plan": {
+      "Type": "Complex",
+      "QueryType": "SELECT",
+      "Original": "select 4.50 from user union select quote(textcol1) from user",
+      "Instructions": {
+        "OperatorType": "Distinct",
+        "Collations": [
+          "0: latin1_swedish_ci"
+        ],
+        "Inputs": [
+          {
+            "OperatorType": "Route",
+            "Variant": "Scatter",
+            "Keyspace": {
+              "Name": "user",
+              "Sharded": true
+            },
+            "FieldQuery": "select 4.50 from `user` where 1 != 1 union select quote(textcol1) from `user` where 1 != 1",
+            "Query": "select 4.50 from `user` union select quote(textcol1) from `user`"
+          }
+        ]
+      },
+      "TablesUsed": [
+        "user.user"
+      ]
+    }
   }
 ]

@@ -70,6 +70,11 @@ type (
 		collate collations.ID
 	}
 
+	builtinQuote struct {
+		CallExpr
+		collate collations.ID
+	}
+
 	builtinSpace struct {
 		CallExpr
 		collate collations.ID
@@ -162,6 +167,7 @@ var (
 	_ IR = (*builtinLength)(nil)
 	_ IR = (*builtinASCII)(nil)
 	_ IR = (*builtinReverse)(nil)
+	_ IR = (*builtinQuote)(nil)
 	_ IR = (*builtinSpace)(nil)
 	_ IR = (*builtinOrd)(nil)
 	_ IR = (*builtinBitLength)(nil)
@@ -802,6 +808,73 @@ func (call *builtinReverse) compile(c *compiler) (ctype, error) {
 	}
 
 	c.asm.Fn_REVERSE()
+	c.asm.jumpDestination(skip)
+	return ctype{Type: sqltypes.VarChar, Col: arg.Col, Flag: flagNullable}, nil
+}
+
+// quote returns the argument enclosed in single quotes, with the characters
+// that MySQL escapes in a quoted string escaped: backslash, single quote,
+// NUL, newline, carriage return and Ctrl-Z.
+func quote(in []byte) []byte {
+	out := make([]byte, 0, len(in)+2)
+	out = append(out, '\'')
+	for _, b := range in {
+		switch b {
+		case '\'':
+			out = append(out, '\\', '\'')
+		case '\\':
+			out = append(out, '\\', '\\')
+		case 0:
+			out = append(out, '\\', '0')
+		case '\n':
+			out = append(out, '\\', 'n')
+		case '\r':
+			out = append(out, '\\', 'r')
+		case 0x1a:
+			out = append(out, '\\', 'Z')
+		default:
+			out = append(out, b)
+		}
+	}
+	out = append(out, '\'')
+	return out
+}
+
+func (call *builtinQuote) eval(env *ExpressionEnv) (eval, error) {
+	arg, err := call.arg1(env)
+	if err != nil {
+		return nil, err
+	}
+	if arg == nil {
+		return nil, nil
+	}
+
+	b, ok := arg.(*evalBytes)
+	if !ok {
+		b, err = evalToVarchar(arg, call.collate, true)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return newEvalText(quote(b.bytes), b.col), nil
+}
+
+func (call *builtinQuote) compile(c *compiler) (ctype, error) {
+	arg, err := call.Arguments[0].compile(c)
+	if err != nil {
+		return ctype{}, err
+	}
+
+	skip := c.compileNullCheck1(arg)
+
+	switch {
+	case arg.isTextual():
+	default:
+		c.asm.Convert_xc(1, sqltypes.VarChar, c.collation, nil)
+	}
+
+	c.asm.Fn_QUOTE()
 	c.asm.jumpDestination(skip)
 	return ctype{Type: sqltypes.VarChar, Col: arg.Col, Flag: flagNullable}, nil
 }

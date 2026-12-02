@@ -1477,6 +1477,15 @@ func (asm *assembler) Fn_REVERSE() {
 	}, "FN REVERSE VARCHAR(SP-1)")
 }
 
+func (asm *assembler) Fn_QUOTE() {
+	asm.emit(func(env *ExpressionEnv) int {
+		arg := env.vm.stack[env.vm.sp-1].(*evalBytes)
+
+		env.vm.stack[env.vm.sp-1] = env.vm.arena.newEvalText(quote(arg.bytes), arg.col)
+		return 1
+	}, "FN QUOTE VARCHAR(SP-1)")
+}
+
 func (asm *assembler) Fn_SPACE(col collations.TypedCollation) {
 	asm.emit(func(env *ExpressionEnv) int {
 		arg := env.vm.stack[env.vm.sp-1].(*evalInt64).i

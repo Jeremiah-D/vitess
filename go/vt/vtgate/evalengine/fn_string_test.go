@@ -169,3 +169,59 @@ func TestReverseAndOrdOnMalformedInput(t *testing.T) {
 	require.Equal(t, []byte{0x00, 0x31, 0xD8, 0x00}, reverse(input))
 	require.Equal(t, int64(0xD800), charOrd(input.bytes, collation.Collation))
 }
+
+// TestQuote checks that QUOTE() wraps its argument in single quotes and
+// escapes backslash, single quote, NUL, newline, carriage return and Ctrl-Z
+// the way MySQL does, and that NULL stays NULL.
+func TestQuote(t *testing.T) {
+	venv := vtenv.NewTestEnv()
+	coll := venv.CollationEnv().LookupByName("utf8mb4_0900_ai_ci")
+
+	testCases := []struct {
+		expression string
+		expected   string
+		isNull     bool
+	}{
+		{expression: `quote('a')`, expected: `'a'`},
+		{expression: `quote('it''s')`, expected: `'it\'s'`},
+		{expression: `quote('a\\b')`, expected: `'a\\b'`},
+		{expression: `quote('a\nb')`, expected: `'a\nb'`},
+		{expression: `quote('a\rb')`, expected: `'a\rb'`},
+		{expression: `quote('a\0b')`, expected: `'a\0b'`},
+		{expression: `quote('a\Zb')`, expected: `'a\Zb'`},
+		{expression: `quote('')`, expected: `''`},
+		{expression: `quote(123)`, expected: `'123'`},
+		{expression: `quote(1.5)`, expected: `'1.5'`},
+		{expression: `quote(NULL)`, isNull: true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.expression, func(t *testing.T) {
+			astExpr, err := venv.Parser().ParseExpr(tc.expression)
+			require.NoError(t, err)
+
+			translated, err := Translate(astExpr, &Config{
+				Collation:   coll,
+				Environment: venv,
+			})
+			require.NoError(t, err)
+
+			for _, compiled := range []bool{true, false} {
+				env := NewExpressionEnv(t.Context(), nil, NewEmptyVCursor(venv, time.Local))
+				var res EvalResult
+				if compiled {
+					res, err = env.Evaluate(translated)
+				} else {
+					res, err = env.EvaluateAST(translated)
+				}
+				require.NoError(t, err)
+				val := res.Value(coll)
+				if tc.isNull {
+					require.True(t, val.IsNull())
+				} else {
+					require.Equal(t, tc.expected, val.ToString())
+				}
+			}
+		})
+	}
+}

@@ -321,6 +321,11 @@ func (ast *astCompiler) translateFuncExpr(fn *sqlparser.FuncExpr) (IR, error) {
 			return nil, argError(method)
 		}
 		return &builtinReverse{CallExpr: call, collate: ast.cfg.Collation}, nil
+	case "quote":
+		if len(args) != 1 {
+			return nil, argError(method)
+		}
+		return &builtinQuote{CallExpr: call, collate: ast.cfg.Collation}, nil
 	case "space":
 		if len(args) != 1 {
 			return nil, argError(method)
